@@ -11,10 +11,15 @@ import {
   undo,
   type GameState,
 } from "./game";
+import { ensureBundledPdf, loadStoredPdf } from "./pdfStore";
+import { SlidePanel } from "./SlidePanel";
+import { Soundboard } from "./Soundboard";
+import { announcePdfChange, loadStage, saveStage, withPdf } from "./stage";
 import { loadGame, saveGame } from "./storage";
 
 export function App() {
   const [state, setState] = useState(loadGame);
+  const [stage, setStage] = useState(loadStage);
   const [confirmReset, setConfirmReset] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const historyRef = useRef<HTMLOListElement>(null);
@@ -22,6 +27,34 @@ export function App() {
   useEffect(() => {
     saveGame(state);
   }, [state]);
+
+  useEffect(() => {
+    saveStage(stage);
+  }, [stage]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      const before = await loadStoredPdf();
+      const pdf = await ensureBundledPdf();
+      if (cancelled || !pdf) return;
+      setStage((current) => {
+        if (current.pdfName === pdf.name && current.pdfPages === pdf.pageCount) {
+          return current;
+        }
+        if (current.pdfName && current.pdfName !== pdf.name) return current;
+        return withPdf(pdf.name, pdf.pageCount);
+      });
+      if (!before || before.name !== pdf.name || before.pageCount !== pdf.pageCount) {
+        announcePdfChange();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const list = historyRef.current;
@@ -50,6 +83,12 @@ export function App() {
   function onReset() {
     setState(createGame());
     setConfirmReset(false);
+  }
+
+  function openPublicScreen() {
+    const url = new URL(window.location.href);
+    url.searchParams.set("schermo", "1");
+    window.open(url.toString(), "poplombolar-schermo");
   }
 
   const last = lastDraw(state);
@@ -83,51 +122,56 @@ export function App() {
           </div>
           <p>{progressLabel(state)}</p>
         </div>
+        <button type="button" className="screen-link" onClick={openPublicScreen}>
+          Apri schermo
+        </button>
       </header>
 
-      <main>
-        <section className="caller" aria-live="polite">
-          {state.pending ? (
-            <>
+      <section className="caller" aria-live="polite">
+        {state.pending ? (
+          <>
+            <div className="caller-copy">
               <p className="eyebrow">Estrazione speciale</p>
               <h2 id="special-title">Scegli quale numero estrarre</h2>
               <p className="hint">
                 Gli altri due restano nel sacchetto e potranno uscire più avanti.
               </p>
-              <div className="options">
-                {state.pending.map((number) => (
-                  <button
-                    key={number}
-                    type="button"
-                    className="ball ball-small"
-                    onClick={() => setState((current) => chooseSpecial(current, number))}
-                    aria-label={`Estrai il ${number}. Gli altri due restano nel sacchetto`}
-                  >
-                    {number}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="eyebrow">
-                {last ? (last.kind === "special" ? "Speciale" : "Normale") : "In attesa"}
-              </p>
-              <div
-                key={last ? `${last.kind}-${last.number}` : "empty"}
-                className={last ? "ball pop" : "ball ball-empty"}
-                aria-hidden="true"
-              >
-                {last ? last.number : ""}
-              </div>
-              <p className="hint">
-                {last
-                  ? `Ultimo numero: ${last.number}`
-                  : "Nessun numero estratto"}
-              </p>
-            </>
-          )}
+            </div>
+            <div className="options">
+              {state.pending.map((number) => (
+                <button
+                  key={number}
+                  type="button"
+                  className="ball ball-small"
+                  onClick={() => setState((current) => chooseSpecial(current, number))}
+                  aria-label={`Estrai il ${number}. Gli altri due restano nel sacchetto`}
+                >
+                  {number}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="caller-now">
+            <p className="eyebrow">
+              {last ? (last.kind === "special" ? "Speciale" : "Normale") : "In attesa"}
+            </p>
+            <div
+              key={last ? `${last.kind}-${last.number}` : "empty"}
+              className={last ? "ball pop" : "ball ball-empty"}
+              aria-hidden="true"
+            >
+              {last ? last.number : ""}
+            </div>
+            <p className="hint">
+              {last
+                ? `Ultimo numero: ${last.number}`
+                : "Nessun numero estratto"}
+            </p>
+          </div>
+        )}
 
+        <div className="caller-actions">
           <button
             type="button"
             className={nextDrawIsSpecial(state) ? "draw due" : "draw"}
@@ -152,8 +196,10 @@ export function App() {
               Nuova partita
             </button>
           </div>
-        </section>
+        </div>
+      </section>
 
+      <main className="stage">
         <section className="board-panel" aria-labelledby="board-title">
           <div className="panel-head">
             <h2 id="board-title">Tabellone</h2>
@@ -178,7 +224,11 @@ export function App() {
             })}
           </div>
         </section>
+
+        <SlidePanel stage={stage} onStage={setStage} />
       </main>
+
+      <Soundboard />
 
       <section className="history-panel" aria-labelledby="history-title">
         <h2 id="history-title">Cronologia</h2>

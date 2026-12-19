@@ -36,6 +36,15 @@ function isSavedGame(value: unknown): value is SavedGame {
   return saved.version === VERSION && isCoherent(saved.state);
 }
 
+export function subscribeGame(onChange: () => void): () => void {
+  function onStorage(event: StorageEvent) {
+    if (event.key === STORAGE_KEY || event.key === null) onChange();
+  }
+
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 function browserStorage(): Storage | null {
   try {
     return window.localStorage;
